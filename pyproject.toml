@@ -115,6 +115,12 @@ desktop = [
     "sounddevice>=0.5",
     "soundfile>=0.12",
 ]
+# Local neural TTS without PyTorch; needs the kokoro-onnx model files on disk.
+voice-onnx = [
+    "kokoro-onnx>=0.6.1",
+    "soundfile>=0.12",
+    "sounddevice>=0.5",
+]
 # Local neural TTS. Kokoro pulls spacy/misaki for G2P; espeak-ng must also be
 # present on PATH (brew install espeak-ng) for out-of-dictionary words.
 voice = [
@@ -219,6 +225,7 @@ Issues = "https://github.com/open-jarvis/OpenJarvis/issues"
 
 [project.scripts]
 jarvis = "openjarvis.cli:main"
+lisa = "openjarvis.cli:main"
 openjarvis-eval = "openjarvis.evals.cli:main"
 
 # Version is derived from git tags by hatch-vcs (see #526). For source/editable

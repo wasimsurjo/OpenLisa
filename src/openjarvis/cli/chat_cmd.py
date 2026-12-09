@@ -14,6 +14,7 @@ from rich.markup import escape
 from openjarvis.cli._runtime_panel import runtime_cli_options
 from openjarvis.cli._tool_names import resolve_tool_names
 from openjarvis.cli._voice_chat import VOICE_EXIT, VoiceSession, read_voice_input, speak
+from openjarvis.cli._wake_word import listen_for_wake
 from openjarvis.core.config import load_config
 from openjarvis.core.events import EventBus
 from openjarvis.core.types import Message, Role
@@ -117,6 +118,13 @@ def _read_input(prompt: str = "You> ") -> Optional[str]:
     default=False,
     help="Enable voice I/O: mic input with silence detection + TTS response playback.",
 )
+@click.option(
+    "--wake",
+    "wake_mode",
+    is_flag=True,
+    default=False,
+    help='Hands-free voice mode: wait for "Hi Lisa" before each request.',
+)
 @runtime_cli_options
 def chat(
     engine_key: str | None,
@@ -127,6 +135,7 @@ def chat(
     system_prompt: str | None,
     persona_name: str | None,
     voice_mode: bool,
+    wake_mode: bool,
     num_ctx: int | None,
     num_gpu: int | None,
     skip_runtime_panel: bool,
@@ -148,7 +157,11 @@ def chat(
 
     Pass --voice to use microphone input (silence-detection) and hear responses
     read back via text-to-speech (kokoro local or OpenAI TTS).
+
+    Pass --wake to leave the microphone open and say "Hi Lisa" instead of
+    pressing Enter.
     """
+    voice_mode = voice_mode or wake_mode
     console = Console(stderr=True)
 
     config = load_config()
@@ -355,8 +368,13 @@ def chat(
         if voice_mode
         else ""
     )
+    if wake_mode:
+        voice_hint = (
+            '  [magenta]Wake word ON[/magenta] — say "Hi Lisa" and your request; '
+            '"Hi Lisa, stop listening" ends the chat.\n'
+        )
     console.print(
-        f"[green bold]OpenJarvis Chat[/green bold]\n"
+        f"[green bold]Lisa Chat[/green bold]\n"
         f"  Engine: [cyan]{_safe_rich_label(engine_name)}[/cyan]  "
         f"Model: [cyan]{_safe_rich_label(model)}[/cyan]"
         f"  Agent: [cyan]{_safe_rich_label(agent_key or 'direct')}[/cyan]\n"
@@ -423,7 +441,8 @@ def chat(
 
         if voice_mode:
             assert voice_session is not None
-            result = read_voice_input(console, voice_session)
+            read = listen_for_wake if wake_mode else read_voice_input
+            result = read(console, voice_session)
             if result is VOICE_EXIT:
                 console.print("\n[dim]Goodbye![/dim]")
                 break
