@@ -11,6 +11,7 @@ import pytest
 
 from openjarvis.cli import _wake_word
 from openjarvis.cli._voice_chat import VOICE_EXIT
+from openjarvis.cli._wake_word import STOP_LISTENING
 from openjarvis.speech import voice_io
 
 
@@ -29,6 +30,7 @@ _SILENCE = _clip(0)
 @pytest.fixture(autouse=True)
 def fixed_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_wake_word, "_ambient_threshold", lambda: 40)
+    monkeypatch.setattr(_wake_word, "_chime", lambda: None)
 
 
 @pytest.mark.parametrize(
@@ -121,7 +123,7 @@ def test_stop_phrase_ends_the_chat(monkeypatch: pytest.MonkeyPatch) -> None:
         MagicMock(), _session("Hi Lisa, stop listening.")
     )
 
-    assert result is VOICE_EXIT
+    assert result is STOP_LISTENING
 
 
 def test_cloud_transcription_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

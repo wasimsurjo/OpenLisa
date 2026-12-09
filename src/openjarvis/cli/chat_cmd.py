@@ -14,7 +14,7 @@ from rich.markup import escape
 from openjarvis.cli._runtime_panel import runtime_cli_options
 from openjarvis.cli._tool_names import resolve_tool_names
 from openjarvis.cli._voice_chat import VOICE_EXIT, VoiceSession, read_voice_input, speak
-from openjarvis.cli._wake_word import listen_for_wake
+from openjarvis.cli._wake_word import STOP_LISTENING, listen_for_wake
 from openjarvis.core.config import load_config
 from openjarvis.core.events import EventBus
 from openjarvis.core.types import Message, Role
@@ -443,7 +443,7 @@ def chat(
             assert voice_session is not None
             read = listen_for_wake if wake_mode else read_voice_input
             result = read(console, voice_session)
-            if result is VOICE_EXIT:
+            if result is VOICE_EXIT or result is STOP_LISTENING:
                 console.print("\n[dim]Goodbye![/dim]")
                 break
             if result is None:

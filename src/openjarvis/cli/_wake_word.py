@@ -25,6 +25,8 @@ _WAKE_PHRASE = re.compile(
 _MIN_THRESHOLD = 40  # quietest speech level worth transcribing
 _TARGET_PEAK = 20000  # quiet recordings are raised toward this peak
 _MAX_GAIN = 100.0
+# Returned for "Hi Lisa, stop listening"; VOICE_EXIT means something failed.
+STOP_LISTENING = object()
 _STOP_PHRASES = frozenset({"goodbye", "bye", "stop listening"})
 # Audio is only ever sent to a backend that runs locally: an always-open
 # microphone must not stream the room to a cloud transcription service.
@@ -67,6 +69,20 @@ def _has_sound(wav_bytes: bytes, threshold: int) -> bool:
     return False
 
 
+def _chime() -> None:
+    """Play a short tone so you know Lisa heard her name (no window needed)."""
+    try:
+        import numpy as np
+        import sounddevice as sd
+
+        t = np.linspace(0, 0.15, int(0.15 * 24000), endpoint=False)
+        tone = 0.2 * np.sin(2 * np.pi * 880 * t) * np.hanning(t.size)
+        sd.play(tone.astype("float32"), 24000)
+        sd.wait()
+    except Exception:
+        pass  # a missing sound device must not stop listening
+
+
 def _louder(wav_bytes: bytes) -> bytes:
     """Raise a quiet recording so speech recognition gets a usable signal."""
     import numpy as np
@@ -95,7 +111,9 @@ def _hear(backend: Any, threshold: int, **kwargs: Any) -> Optional[str]:
     return backend.transcribe(_louder(audio), **kwargs).text.strip()
 
 
-def listen_for_wake(console: Any, session: VoiceSession) -> Optional[str] | object:
+def listen_for_wake(
+    console: Any, session: VoiceSession, *, show_heard: bool = True
+) -> Optional[str] | object:
     """Block until "Hi Lisa" is heard, then return the request that goes with it."""
     backend = session.get_stt_backend()
     if getattr(backend, "backend_id", "") not in _LOCAL_STT_BACKENDS:
@@ -120,11 +138,13 @@ def listen_for_wake(console: Any, session: VoiceSession) -> Optional[str] | obje
             request = match_wake_phrase(heard)
             if request is not None:
                 break
-            # Shown on this screen only, so a missed wake phrase is easy to spot.
-            console.print(f"[dim]heard: {_terminal_safe_text(heard)}[/dim]")
+            # Shown on screen only (never when running in the background, where
+            # the output goes to a log file) so a missed wake phrase is easy to spot.
+            if show_heard:
+                console.print(f"[dim]heard: {_terminal_safe_text(heard)}[/dim]")
 
+        _chime()
         if not request:
-            console.bell()
             console.print("[magenta]Lisa:[/magenta] Yes?")
             request = _hear(backend, threshold, format="wav", language=language)
             if not request:
@@ -137,9 +157,9 @@ def listen_for_wake(console: Any, session: VoiceSession) -> Optional[str] | obje
         return VOICE_EXIT
 
     if request.lower().strip(" .!?") in _STOP_PHRASES:
-        return VOICE_EXIT
+        return STOP_LISTENING
     console.print(f"[bold]You (voice):[/bold] {_terminal_safe_text(request)}")
     return request
 
 
-__all__ = ["listen_for_wake", "match_wake_phrase"]
+__all__ = ["STOP_LISTENING", "listen_for_wake", "match_wake_phrase"]
