@@ -32,6 +32,13 @@ export interface AgentEvent {
   data: Record<string, unknown>;
 }
 
+import {
+  deleteRemoteChat,
+  fetchRemoteChats,
+  markOnHost,
+  scheduleChatPush,
+} from './chatSync';
+
 // ── localStorage persistence ──────────────────────────────────────────
 
 const CONVERSATIONS_KEY = 'openjarvis-conversations';
@@ -89,6 +96,7 @@ function loadConversations(): ConversationStore {
 
 function saveConversations(store: ConversationStore): void {
   localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(store));
+  scheduleChatPush(store.conversations);
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -187,6 +195,7 @@ interface AppState {
 
   // Actions: conversations
   loadConversations: () => void;
+  syncChats: () => Promise<void>;
   importOverlayConversation: () => Promise<void>;
   createConversation: (model?: string) => string;
   selectConversation: (id: string) => void;
@@ -314,6 +323,45 @@ export const useAppStore = create<AppState>((set, get) => {
       });
     },
 
+    syncChats: async () => {
+      const remote = await fetchRemoteChats();
+      if (!remote) return;
+      const { streamState } = get();
+      const busy = (id: string) =>
+        streamState.isStreaming && streamState.conversationId === id;
+      const store = loadConversations();
+      let changed = false;
+      for (const id of remote.deleted) {
+        if (store.conversations[id] && !busy(id)) {
+          delete store.conversations[id];
+          if (store.activeId === id) store.activeId = null;
+          changed = true;
+        }
+      }
+      for (const chat of remote.conversations) {
+        const local = store.conversations[chat.id];
+        if (!local || chat.updatedAt > local.updatedAt) {
+          if (busy(chat.id)) continue;
+          store.conversations[chat.id] = chat;
+          changed = true;
+        }
+        if (chat.updatedAt >= (store.conversations[chat.id]?.updatedAt ?? 0)) {
+          markOnHost(chat.id, chat.updatedAt);
+        }
+      }
+      // Saving also uploads any chat the host has not seen yet.
+      saveConversations(store);
+      if (!changed) return;
+      const active = store.activeId ? store.conversations[store.activeId] : null;
+      set({
+        conversations: Object.values(store.conversations).sort(
+          (a, b) => b.updatedAt - a.updatedAt,
+        ),
+        activeId: store.activeId,
+        ...(streamState.isStreaming ? {} : { messages: active ? active.messages : [] }),
+      });
+    },
+
     importOverlayConversation: async () => {
       try {
         const { invoke } = await import('@tauri-apps/api/core');
@@ -390,6 +438,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
       const store = loadConversations();
       delete store.conversations[id];
+      void deleteRemoteChat(id);
       if (store.activeId === id) {
         const remaining = Object.keys(store.conversations);
         store.activeId = remaining.length > 0 ? remaining[0] : null;
@@ -605,3 +654,16 @@ export const useAppStore = create<AppState>((set, get) => {
 });
 
 export { generateId };
+
+// Share chats with the host: at start, when the tab is shown again, and
+// every 30 seconds so a chat from another device appears here.
+if (typeof document !== 'undefined') {
+  const sync = () => {
+    if (document.visibilityState === 'visible') {
+      void useAppStore.getState().syncChats();
+    }
+  };
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  setInterval(sync, 30_000);
+}
